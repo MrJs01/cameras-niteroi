@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Monitor de Câmeras de Niterói — 40 vídeos</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --fg: #e8eef6;
+      --muted: #93a1b1;
+      --card: #121821;
+      --accent: #4da3ff;
+      --danger: #ff6b6b;
+      --ok: #18b87a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    }
+    header {
+      position: sticky; top: 0; z-index: 10;
+      backdrop-filter: blur(6px);
+      background: color-mix(in srgb, var(--bg) 80%, transparent);
+      border-bottom: 1px solid #1e2633;
+    }
+    .toolbar {
+      max-width: 1200px; margin: 0 auto; padding: 10px 16px;
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .toolbar h1 { font-size: 16px; margin: 0 8px 0 0; font-weight: 600; color: var(--fg); }
+    .spacer { flex: 1 1 auto; }
+    button, select, input[type="range"], input[type="checkbox"] {
+      -webkit-tap-highlight-color: transparent;
+      background: var(--card); color: var(--fg);
+      border: 1px solid #223044; border-radius: 14px;
+      padding: 6px 10px; font-weight: 600; cursor: pointer;
+    }
+    button:hover { border-color: #32455f; }
+    button:active { transform: translateY(1px); }
+    .primary { border-color: color-mix(in srgb, var(--accent), #223044 30%); }
+    .danger { border-color: color-mix(in srgb, var(--danger), #223044 30%); }
+    .ok { border-color: color-mix(in srgb, var(--ok), #223044 30%); }
+
+    .grid {
+      width: 100%;
+      margin: 12px auto; padding: 12px 16px 60px;
+      display: grid; gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    }
+
+    .card {
+      background: var(--card); border: 1px solid #1e2633; border-radius: 16px; overflow: clip; position: relative;
+      box-shadow: 0 6px 16px rgba(0,0,0,.25);
+    }
+    .vidwrap { position: relative; aspect-ratio: 16/9; background:#0a0f15; display:grid; place-items:center; }
+    video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .badge { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6); padding: 4px 8px; border-radius: 999px; font-size: 12px; }
+    .status {
+      position: absolute; right: 10px; top: 10px; font-size: 11px; padding: 4px 8px; border-radius: 999px;
+      background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12);
+    }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--danger); }
+
+    .controls {
+      display: flex; flex-direction: column; gap: 8px; padding: 10px; align-items: stretch; border-top: 1px solid #1e2633;
+    }
+    .controls .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .small { font-size: 12px; color: var(--muted); }
+
+    textarea {
+      width: 100%; border-radius: 8px; padding: 6px; background: #0e141b; color: var(--fg); border: 1px solid #223044;
+    }
+    .note { font-size: 12px; margin-top: 4px; background:#0e141b; padding:4px 6px; border-radius:6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="toolbar">
+      <h1>Monitor de Câmeras — Niterói (1–40)</h1>
+      <div class="spacer"></div>
+      <label class="small"><input type="checkbox" id="autoPlayLoop" checked /> Autoplay + Loop</label>
+      <button id="playAll" class="ok">▶️ Reproduzir</button>
+      <button id="pauseAll">⏸️ Pausar</button>
+      <button id="muteAll" class="primary">🔇 Silenciar</button>
+      <button id="unmuteAll">🔊 Com som</button>
+      <button id="refreshAll" class="danger">🔁 Atualizar</button>
+    </div>
+  </header>
+
+  <main class="grid" id="grid"></main>
+
+  <script>
+    const BASE = 'https://appnittrans.niteroi.rj.gov.br:8888';
+    const FROM = 1;
+    const TO = 40;
+    const zpad = (n, w=6) => String(n).padStart(w, '0');
+    const urlFor = (i) => `${BASE}/${zpad(i)}/last_video.mp4`;
+
+    function loadNotes(index){
+      return JSON.parse(localStorage.getItem(`cam_notes_${index}`) || '[]');
+    }
+    function saveNotes(index, notes){
+      localStorage.setItem(`cam_notes_${index}`, JSON.stringify(notes));
+    }
+
+    function createCard(index) {
+      const card = document.createElement('article');
+      card.className = 'card';
+      const wrap = document.createElement('div');
+      wrap.className = 'vidwrap';
+
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = `Câmera ${zpad(index)}`;
+
+      const status = document.createElement('span');
+      status.className = 'status';
+      status.textContent = 'carregando…';
+
+      const video = document.createElement('video');
+      video.dataset.src = urlFor(index);
+      applyAutoPlayLoop(video);
+      video.onerror = () => { status.textContent = 'indisponível'; status.classList.add('err'); };
+      video.onplay = () => { status.textContent = 'ao vivo'; status.classList.add('ok'); };
+      video.onpause = () => { status.textContent = 'em pausa'; status.classList.remove('ok'); };
+
+      const ctrls = document.createElement('div');
+      ctrls.className = 'controls';
+
+      const row1 = document.createElement('div');
+      row1.className = 'row small';
+      row1.textContent = `Fonte: ${zpad(index)}/last_video.mp4`;
+
+      const row2 = document.createElement('div');
+      row2.className = 'row';
+      row2.innerHTML = `
+        <button class="btn-play">▶️</button>
+        <button class="btn-pause">⏸️</button>
+        <button class="btn-mute">🔇</button>
+        <button class="btn-unmute">🔊</button>
+        <button class="btn-full">⛶</button>
+        <button class="btn-reload">🔁</button>`;
+
+      row2.querySelector('.btn-play').onclick = () => video.play();
+      row2.querySelector('.btn-pause').onclick = () => video.pause();
+      row2.querySelector('.btn-mute').onclick = () => video.muted = true;
+      row2.querySelector('.btn-unmute').onclick = () => video.muted = false;
+      row2.querySelector('.btn-full').onclick = () => wrap.requestFullscreen();
+      row2.querySelector('.btn-reload').onclick = () => reloadVideo(video);
+
+      const noteArea = document.createElement('textarea');
+      noteArea.placeholder = 'Escreva uma anotação e pressione Enter...';
+      noteArea.addEventListener('keydown', (e)=>{
+        if(e.key==='Enter' && !e.shiftKey){
+          e.preventDefault();
+          const notes = loadNotes(index);
+          notes.push(noteArea.value);
+          saveNotes(index, notes);
+          renderNotes();
+          noteArea.value = '';
+        }
+      });
+
+      const notesList = document.createElement('div');
+      function renderNotes(){
+        notesList.innerHTML='';
+        loadNotes(index).forEach((n,i)=>{
+          const div=document.createElement('div');
+          div.className='note';
+          div.textContent=n;
+          const del=document.createElement('button');
+          del.textContent='❌';
+          del.onclick=()=>{
+            const arr=loadNotes(index);
+            arr.splice(i,1);
+            saveNotes(index,arr);
+            renderNotes();
+          };
+          div.appendChild(del);
+          notesList.appendChild(div);
+        });
+      }
+      renderNotes();
+
+      ctrls.append(row1,row2,noteArea,notesList);
+      wrap.append(video,badge,status);
+      card.append(wrap,ctrls);
+      return { card, video };
+    }
+
+    function applyAutoPlayLoop(video){
+      if(document.getElementById('autoPlayLoop').checked){
+        video.setAttribute('autoplay','');
+        video.setAttribute('loop','');
+        video.setAttribute('muted','');
+        video.setAttribute('playsinline','');
+      } else {
+        video.removeAttribute('autoplay');
+        video.removeAttribute('loop');
+      }
+    }
+
+    function reloadVideo(video){
+      const src=video.dataset.src;
+      video.src=`${src}?t=${Date.now()}`;
+      applyAutoPlayLoop(video);
+      video.play().catch(()=>{});
+    }
+
+    const grid=document.getElementById('grid');
+    const items=[];
+    for(let i=FROM;i<=TO;i++){
+      const {card,video}=createCard(i);
+      grid.appendChild(card);
+      items.push(video);
+    }
+
+    const io=new IntersectionObserver(entries=>{
+      entries.forEach(entry=>{
+        const v=entry.target;
+        if(entry.isIntersecting && !v.src){
+          v.src=v.dataset.src;
+          v.play().catch(()=>{});
+        }
+      });
+    },{root:null,rootMargin:'200px',threshold:0.01});
+    items.forEach(v=>io.observe(v));
+
+    const byId=id=>document.getElementById(id);
+    byId('playAll').onclick=()=>items.forEach(v=>v.play().catch(()=>{}));
+    byId('pauseAll').onclick=()=>items.forEach(v=>v.pause());
+    byId('muteAll').onclick=()=>items.forEach(v=>v.muted=true);
+    byId('unmuteAll').onclick=()=>items.forEach(v=>v.muted=false);
+    byId('refreshAll').onclick=()=>items.forEach(v=>reloadVideo(v));
+
+    byId('autoPlayLoop').onchange=()=>{
+      items.forEach(v=>applyAutoPlayLoop(v));
+    };
+
+    grid.addEventListener('dblclick',e=>{
+      if(e.target.tagName==='VIDEO'){
+        const v=e.target;v.paused?v.play():v.pause();
+      }
+    });
+  </script>
+</body>
+</html>
